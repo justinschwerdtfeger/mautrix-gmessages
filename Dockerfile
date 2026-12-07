@@ -11,7 +11,7 @@ FROM alpine:3.24
 ENV UID=1337 \
     GID=1337
 
-RUN apk add --no-cache ffmpeg su-exec ca-certificates olm bash jq yq-go curl
+RUN apk add --no-cache ffmpeg libheif-tools libheif-libde265 su-exec ca-certificates olm bash jq yq-go curl
 
 COPY --from=builder /build/mautrix-gmessages /usr/bin/mautrix-gmessages
 COPY --from=builder /build/docker-run.sh /docker-run.sh

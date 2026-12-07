@@ -1734,7 +1734,7 @@ func (gc *GMClient) convertGoogleMedia(
 		}
 		content.MSC3245Voice = &event.MSC3245Voice{}
 	}
-	if directMIME := cmp.Or(content.Info.MimeType, senderMime); gc.Main.directMedia && msg.MediaID != "" && dbMeta.MediaPartID != "" && directMIME != "" && !needAudioConvert {
+	if directMIME := cmp.Or(content.Info.MimeType, senderMime); gc.Main.directMedia && msg.MediaID != "" && dbMeta.MediaPartID != "" && directMIME != "" && !needAudioConvert && !isHEICMime(directMIME) {
 		directID := encodeDirectMediaID(gc.UserLogin.ID, messageID, dbMeta.MediaPartID, msg.MediaID)
 		content.URL, content.File, mainErr = portal.Bridge.GenerateContentURI(ctx, portal.MXID, directID)
 		if mainErr == nil {
@@ -1749,7 +1749,7 @@ func (gc *GMClient) convertGoogleMedia(
 		}
 		zerolog.Ctx(ctx).Warn().Err(mainErr).Msg("Failed to generate direct media URI, falling back to reupload")
 	}
-	requireFile := content.Info.MimeType == "" || needAudioConvert
+	requireFile := content.Info.MimeType == "" || needAudioConvert || isHEICMime(content.Info.MimeType) || isHEICMime(senderMime)
 	mediaID = cmp.Or(msg.MediaID, msg.ThumbnailMediaID)
 	content.URL, content.File, mainErr = intent.UploadMediaStream(ctx, portal.MXID, msg.Size, requireFile, func(file io.Writer) (*bridgev2.FileStreamResult, error) {
 		var data io.ReadCloser
@@ -1790,15 +1790,41 @@ func (gc *GMClient) convertGoogleMedia(
 			content.Body += ".ogg"
 			content.Info.MimeType = "audio/ogg"
 			content.Info.Size = int(info.Size())
-		} else if content.Info.MimeType == "" {
+		} else if content.Info.MimeType == "" || isHEICMime(content.Info.MimeType) {
 			header := make([]byte, 512)
 			m, err := file.(*os.File).ReadAt(header, 0)
-			if err != nil {
+			if err != nil && err != io.EOF {
 				return nil, fmt.Errorf("failed to read file header: %w", err)
 			}
-			content.Info.MimeType = http.DetectContentType(header[:m])
-			if senderMime != "" && content.Info.MimeType == "application/octet-stream" {
+			detected := http.DetectContentType(header[:m])
+			if detected != "application/octet-stream" {
+				content.Info.MimeType = detected
+			} else if heicMime := detectHEICHeader(header[:m]); heicMime != "" {
+				content.Info.MimeType = heicMime
+			} else if senderMime != "" {
 				content.Info.MimeType = senderMime
+			} else if content.Info.MimeType == "" {
+				content.Info.MimeType = detected
+			}
+			if isHEICMime(content.Info.MimeType) {
+				osFile := file.(*os.File)
+				_ = osFile.Sync()
+				convPath, convMime, convExt, convW, convH, convSize, convErr := convertHEICFile(ctx, osFile.Name(), content.Info.MimeType)
+				if convErr != nil {
+					zerolog.Ctx(ctx).Warn().Err(convErr).Str("mime", content.Info.MimeType).Msg("Failed to convert HEIC image, uploading original")
+				} else {
+					_ = osFile.Close()
+					_ = os.Remove(osFile.Name())
+					replPath = convPath
+					content.MsgType = event.MsgImage
+					content.Info.MimeType = convMime
+					content.Info.Size = int(convSize)
+					if convW > 0 && convH > 0 {
+						content.Info.Width = convW
+						content.Info.Height = convH
+					}
+					content.Body = replaceHEICExt(content.Body, convExt)
+				}
 			}
 		}
 		if !strings.ContainsRune(content.Body, '.') {
