@@ -800,6 +800,18 @@ func (m *MessageUpdateEvent) ConvertEdit(ctx context.Context, portal *bridgev2.P
 				newMeta.MediaFailed = false
 				part.DontBridge = true
 			}
+			if m.g.Main.Config.IgnoreRemoteDeletions &&
+				(oldMeta.MediaPartID != "" || oldMeta.MediaID != "") &&
+				!oldMeta.MediaPending && !oldMeta.MediaFailed &&
+				((oldMeta.MediaPartID != "" && newMeta.MediaPartID != oldMeta.MediaPartID) ||
+					(newMeta.MediaPartID == "" && newMeta.MediaID == "")) {
+				zerolog.Ctx(ctx).Debug().
+					Str("part_id", string(part.ID)).
+					Str("old_media_part_id", oldMeta.MediaPartID).
+					Str("new_media_part_id", newMeta.MediaPartID).
+					Msg("Ignoring edit that would remove or replace existing bridged media")
+				continue
+			}
 			editPart := part.ToEditPart(existingPart)
 			if editPart.TopLevelExtra == nil {
 				editPart.TopLevelExtra = make(map[string]any)

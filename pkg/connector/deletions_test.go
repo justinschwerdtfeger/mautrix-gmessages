@@ -1,9 +1,12 @@
 package connector
 
 import (
+	"context"
 	"testing"
 
+	"go.mau.fi/util/ptr"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
 
 	"go.mau.fi/mautrix-gmessages/pkg/libgm"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
@@ -42,5 +45,45 @@ func TestIgnoreRemoteDeletions(t *testing.T) {
 	}
 	if got := (&MessageEvent{WrappedMessage: delMsg, g: makeClient(true)}).GetType(); got != bridgev2.RemoteEventUnknown {
 		t.Errorf("ignore=true MESSAGE_DELETED: got %v, want RemoteEventUnknown", got)
+	}
+
+	// Merged-caption case: image+caption bridged under PartID="", then image is deleted leaving only text.
+	captionOnlyMsg := &libgm.WrappedMessage{
+		Message: &gmproto.Message{
+			MessageID:     "m1",
+			MessageStatus: &gmproto.MessageStatus{Status: gmproto.MessageStatusType_INCOMING_COMPLETE},
+			MessageInfo: []*gmproto.MessageInfo{{
+				ActionMessageID: ptr.Ptr("txt1"),
+				Data: &gmproto.MessageInfo_MessageContent{
+					MessageContent: &gmproto.MessageContent{Content: "caption"},
+				},
+			}},
+		},
+	}
+	makeExistingMerged := func() []*database.Message {
+		return []*database.Message{{
+			PartID: "",
+			Metadata: &MessageMetadata{
+				MediaPartID: "media1",
+				MediaID:     "mid1",
+			},
+		}}
+	}
+	portal := &bridgev2.Portal{Portal: &database.Portal{RoomType: database.RoomTypeDM}}
+
+	editAllow, err := (&MessageUpdateEvent{WrappedMessage: captionOnlyMsg, g: makeClient(false)}).ConvertEdit(context.Background(), portal, nil, makeExistingMerged())
+	if err != nil {
+		t.Fatalf("ignore=false ConvertEdit error: %v", err)
+	}
+	if len(editAllow.ModifiedParts) != 1 {
+		t.Errorf("ignore=false ModifiedParts=%d, want 1", len(editAllow.ModifiedParts))
+	}
+
+	editIgnore, err := (&MessageUpdateEvent{WrappedMessage: captionOnlyMsg, g: makeClient(true)}).ConvertEdit(context.Background(), portal, nil, makeExistingMerged())
+	if err != nil {
+		t.Fatalf("ignore=true ConvertEdit error: %v", err)
+	}
+	if len(editIgnore.ModifiedParts) != 0 || len(editIgnore.DeletedParts) != 0 {
+		t.Errorf("ignore=true ModifiedParts=%d DeletedParts=%d, want 0/0", len(editIgnore.ModifiedParts), len(editIgnore.DeletedParts))
 	}
 }
