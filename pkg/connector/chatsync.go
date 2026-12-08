@@ -686,6 +686,9 @@ var (
 func (evt *GMChatResync) GetType() bridgev2.RemoteEventType {
 	switch evt.Conv.GetStatus() {
 	case gmproto.ConversationStatus_SPAM_FOLDER, gmproto.ConversationStatus_DELETED, gmproto.ConversationStatus_TRASH_FOLDER:
+		if evt.g.Main.Config.IgnoreRemoteDeletions {
+			return bridgev2.RemoteEventUnknown
+		}
 		return bridgev2.RemoteEventChatDelete
 	case gmproto.ConversationStatus_ACTIVE, gmproto.ConversationStatus_ARCHIVED, gmproto.ConversationStatus_KEEP_ARCHIVED, gmproto.ConversationStatus_BLOCKED_FOLDER:
 		return bridgev2.RemoteEventChatResync

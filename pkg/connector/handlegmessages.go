@@ -819,9 +819,13 @@ func (m *MessageUpdateEvent) ConvertEdit(ctx context.Context, portal *bridgev2.P
 	if len(newParts) == 0 {
 		converted = nil
 	}
+	var deletedParts []*database.Message
+	if !m.g.Main.Config.IgnoreRemoteDeletions {
+		deletedParts = maps.Values(existingPartMap)
+	}
 	return &bridgev2.ConvertedEdit{
 		ModifiedParts: modifiedParts,
-		DeletedParts:  maps.Values(existingPartMap),
+		DeletedParts:  deletedParts,
 		AddedParts:    converted,
 	}, nil
 }
@@ -845,6 +849,9 @@ var (
 func (m *MessageEvent) GetType() bridgev2.RemoteEventType {
 	switch m.GetMessageStatus().GetStatus() {
 	case gmproto.MessageStatusType_MESSAGE_DELETED:
+		if m.g.Main.Config.IgnoreRemoteDeletions {
+			return bridgev2.RemoteEventUnknown
+		}
 		return bridgev2.RemoteEventMessageRemove
 	default:
 		return bridgev2.RemoteEventMessageUpsert

@@ -32,3 +32,6 @@ data_receive_check_interval: 2h55m
 # Should the bridge ask the phone to resync the chat list if no data is received
 # within the data receive check interval defined above?
 hacky_stall_detect: false
+# Should the bridge ignore remote chat and message deletions from Google Messages
+# so Matrix keeps archived history even when chats or attachments are deleted on the phone?
+ignore_remote_deletions: false
