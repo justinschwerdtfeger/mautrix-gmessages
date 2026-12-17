@@ -596,7 +596,7 @@ func (gc *GMClient) invalidateSessionIfCredentialError(ctx context.Context, err 
 		go gc.invalidateSession(ctx, state, true, false)
 	case errors.As(err, &httpErr) && httpErr.Action == "polling" && httpErr.Resp.StatusCode == http.StatusUnauthorized:
 		state.Error = GMLoggedOut401
-		if isWorkspaceEmail(gc.Meta.Session.Mobile.GetSourceID()) {
+		if sess := gc.Meta.Session; sess != nil && isWorkspaceEmail(sess.Mobile.GetSourceID()) {
 			state.Error = GMLoggedOutWorkspaceSession
 		}
 		go gc.invalidateSession(ctx, state, false, true)
@@ -612,12 +612,17 @@ func isWorkspaceEmail(email string) bool {
 }
 
 func (gc *GMClient) invalidateSession(ctx context.Context, state status.BridgeState, deletePairing, deleteCookies bool) {
+	sess := gc.Meta.Session
+	if sess == nil {
+		zerolog.Ctx(ctx).Debug().Msg("Session already cleared, not invalidating")
+		return
+	}
 	if deletePairing && deleteCookies {
 		gc.Meta.Session = nil
 	} else if deletePairing {
-		gc.Meta.Session.ClearPairing()
+		sess.ClearPairing()
 	} else if deleteCookies {
-		gc.Meta.Session.SetCookies(nil)
+		sess.SetCookies(nil)
 	} else {
 		panic(fmt.Errorf("invalid invalidateSession call with both deletePairing and deleteCookies set to false"))
 	}
@@ -1891,10 +1896,10 @@ func (gc *GMClient) convertGoogleMedia(
 		var err error
 		if msg.MediaID != "" {
 			mediaID = msg.MediaID
-			data, err = gc.Client.DownloadMedia(ctx, msg.MediaID, msg.DecryptionKey)
+			data, _, err = gc.Client.DownloadMedia(ctx, msg.MediaID, msg.DecryptionKey)
 		} else if msg.ThumbnailMediaID != "" {
 			mediaID = msg.ThumbnailMediaID
-			data, err = gc.Client.DownloadMedia(ctx, msg.ThumbnailMediaID, msg.ThumbnailDecryptionKey)
+			data, _, err = gc.Client.DownloadMedia(ctx, msg.ThumbnailMediaID, msg.ThumbnailDecryptionKey)
 			isThumbnail = true
 		} else if len(msg.GetMediaData()) > 0 {
 			mediaID = "inline"
