@@ -6,23 +6,20 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   sync:
     runs-on: ubuntu-latest
-    outputs:
-      synced: ${{ steps.merge.outputs.synced }}
-      sha: ${{ steps.merge.outputs.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # GITHUB_TOKEN cannot push upstream workflow changes or trigger the main builds.
+          ssh-key: ${{ secrets.SYNC_DEPLOY_KEY }}
 
       - name: Merge upstream main
-        id: merge
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -31,20 +28,7 @@ jobs:
           behind=$(git rev-list --count HEAD..upstream/main)
           echo "Commits behind upstream/main: $behind"
           if [ "$behind" -eq 0 ]; then
-            echo "synced=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git merge --no-edit upstream/main
           git push origin main
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "synced=true" >> "$GITHUB_OUTPUT"
-
-  build:
-    needs: sync
-    if: needs.sync.outputs.synced == 'true'
-    uses: ./.github/workflows/docker.yml
-    with:
-      ref: ${{ needs.sync.outputs.sha }}
-    permissions:
-      contents: read
-      packages: write
